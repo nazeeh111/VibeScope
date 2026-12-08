@@ -2,7 +2,7 @@
 
 Track vibration in an original video, subtract a stationary reference, and compare the displacement with a magnified playback. The two synchronized views share one measured trace.
 
-[Run the controlled demo](#start-locally) · [Explore the recorded case](https://nazeeh111.github.io/work/vibescope/) · [Reopen saved work](#return-to-a-measurement) · [Measurement guide](docs/MEASUREMENT.md)
+[Run the controlled demo](#start-locally) · [Explore the recorded case](docs/presentation/README.md) · [Reopen saved work](#return-to-a-measurement) · [Measurement guide](docs/MEASUREMENT.md)
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/presentation/frame-inspection-mobile.png">
