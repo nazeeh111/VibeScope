@@ -13,8 +13,8 @@ from fastapi import FastAPI, HTTPException, UploadFile, File, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict
-from .video import metadata
-from .pipeline import analyze
+from .video import RECOVER_TIMING, metadata
+from .pipeline import analyze, check_timing
 from .synthetic import make_demo
 from . import history, __version__
 
@@ -76,7 +76,7 @@ def create_app(data_dir=None):
                 raise ValueError("Recording already exists; existing media was preserved.")
             with Path(path).open('rb') as src, dest.open('xb') as dst:
                 shutil.copyfileobj(src, dst)
-        frames, info = metadata(dest)
+        frames, info = metadata(dest, preview=True)
         ok, encoded = cv2.imencode('.png', cv2.cvtColor(frames[0], cv2.COLOR_RGB2BGR))
         if not ok:
             raise ValueError('Could not encode recording preview.')
@@ -88,6 +88,8 @@ def create_app(data_dir=None):
                 "Confirm actual constant capture fps. Metadata/playback fps can be wrong for slow motion.",
                 "Rolling shutter, lens distortion, exposure blur and out-of-plane motion are not corrected.",
             ]
+        if info["timing"].get("blocked"):
+            warnings.append(info["timing"]["reason"] + " " + info["timing"].get("next_step", RECOVER_TIMING))
         info.update(
             id=video_id,
             history_schema='vibescope.source.v1',
@@ -291,6 +293,9 @@ def create_app(data_dir=None):
             raise HTTPException(409, "Another job is running. Wait for it to finish.")
         try:
             info, _ = history.check_source(folder)
+            # A fresh check still runs during analysis of admissible recordings.
+            # Older local histories can predate saved timestamp metadata.
+            check_timing(info.get("timing", {}))
             history.regular(folder, 'input.video')
             run_id = uuid.uuid4().hex
             destination = folder / run_id

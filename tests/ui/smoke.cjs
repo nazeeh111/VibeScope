@@ -15,6 +15,7 @@ const url = process.env.VIBESCOPE_URL || 'http://127.0.0.1:8765';
     await page.locator('#demoButton').click();
     await page.waitForFunction(()=>!document.querySelector('#analyzeButton').disabled,null,{timeout:180000});
     assert.match(await page.locator('#sourceKind').innerText(),/SYNTHETIC/);
+    assert.match(await page.locator('#sourceFacts').innerText(),/Even presentation timestamps/);
     assert.ok(await page.locator('#analysisForm').evaluate(form=>form.checkValidity()),'Demo controls must pass native form validation');
     await page.locator('#analyzeButton').click();
     await page.waitForFunction(()=>/Measurement (complete|failed)/.test(document.querySelector('#jobStatus').textContent),null,{timeout:180000});

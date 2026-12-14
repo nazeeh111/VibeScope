@@ -16,7 +16,19 @@ from scipy.ndimage import shift as image_shift
 from scipy import signal
 from .motion import track, validate_roi, analytic_band
 from .signals import analyze_signal
-from .video import metadata, encode_video
+from .video import RECOVER_TIMING, metadata, encode_video
+
+
+def check_timing(timing):
+    """An observed clock problem remains disqualifying if a later probe fails."""
+    if not isinstance(timing, dict):
+        raise ValueError("Saved timing information is invalid. Import the original again.")
+    if timing.get("blocked") or timing.get("variable_rate") or timing.get("invalid_timestamps"):
+        detail = timing.get("reason", "")
+        raise ValueError(
+            f"Variable-rate or incomplete video timing. {detail} "
+            + timing.get("next_step", RECOVER_TIMING)
+        )
 
 
 def _figure(path, result, title):
@@ -210,10 +222,7 @@ def _analyze(
     frames, meta = metadata(path, fps_override)
     fps = meta["fps"]
     roi = validate_roi(roi, frames.shape[1:3])
-    if meta["timing"].get("variable_rate"):
-        raise ValueError(
-            "Variable-rate or dropped-frame timing detected. Resample with a documented capture-time mapping before analysis; overriding FPS cannot repair this."
-        )
+    check_timing(meta["timing"])
     if source_kind != "synthetic" and not assume_cfr:
         raise ValueError(
             "Confirm constant capture frame rate and verify the effective capture fps before measuring. Playback fps can differ for slow motion."
@@ -229,6 +238,7 @@ def _analyze(
         warnings.append(
             "Video presentation timing is unverified: "
             + meta["timing"].get("reason", "incomplete timestamps")
+            + " " + meta["timing"].get("next_step", "Check the original file clock.")
             + " Capture rate is a user declaration, not an independent measurement."
         )
     camera_x = np.zeros(len(frames))

@@ -1,8 +1,50 @@
 from __future__ import annotations
 import argparse
+import csv
 import json
 from pathlib import Path
 from . import __version__
+
+
+def _reference_trace(path, fps):
+    """Check the clock in VibeScope exports, retaining legacy displacement-only CSVs."""
+    import numpy as np
+
+    # genfromtxt silently renames duplicate fields. Check the actual CSV header
+    # before deciding whether this is a legacy displacement-only recording.
+    samples, times = [], []
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = csv.reader(stream, skipinitialspace=True, strict=True)
+        try:
+            fields = [field.strip() for field in next(rows, [])]
+            if fields.count("raw_displacement_px") != 1 or fields.count("time_s") > 1:
+                raise ValueError(
+                    f"{path.name} needs one raw_displacement_px and at most one time_s column."
+                )
+            signal = fields.index("raw_displacement_px")
+            clock = fields.index("time_s") if "time_s" in fields else None
+            for row in rows:
+                if not row:
+                    continue
+                if len(row) != len(fields):
+                    raise ValueError(f"{path.name} has incomplete columns on line {rows.line_num}.")
+                try:
+                    samples.append(float(row[signal]))
+                    if clock is not None:
+                        times.append(float(row[clock]))
+                except ValueError as error:
+                    raise ValueError(f"{path.name} has an invalid sample on line {rows.line_num}.") from error
+        except csv.Error as error:
+            raise ValueError(f"{path.name} has malformed CSV on line {rows.line_num}.") from error
+    if clock is not None:
+        if not np.isfinite(times).all() or not np.allclose(
+            np.diff(times) * fps, 1.0, rtol=1e-4, atol=1e-8
+        ):
+            raise ValueError(
+                f"{path.name} has missing or irregular times or disagrees with --fps. "
+                "Use complete same-rate exports from one acquisition setup."
+            )
+    return np.asarray(samples, dtype=float)
 
 
 def main():
@@ -30,6 +72,10 @@ def main():
         "--output", type=Path, default=Path("runs/demo"),
         help="New demo destination (default: runs/demo); existing recordings are preserved",
     )
+    inspect = sub.add_parser("inspect", help="Read frame timing as JSON without measuring or exporting",
+                             description="Exit 0 for even presentation intervals, 3 for blocked timing, "
+                                         "4 if unverified, or 2 for input errors. Capture rate remains unverified.")
+    inspect.add_argument("video", type=Path)
     measure = sub.add_parser("analyze", help="Measure a local original video")
     measure.add_argument("video", type=Path)
     measure.add_argument("--output", type=Path, required=True, help="New result directory; existing outputs are preserved")
@@ -111,6 +157,18 @@ def main():
         except ValueError as error:
             parser.error(str(error))
         print(path)
+    elif args.command == "inspect":
+        from .video import metadata
+
+        try:
+            _, info = metadata(args.video, preview=True)
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+        print(json.dumps(info, indent=2, allow_nan=False))
+        if info["timing"].get("blocked"):
+            raise SystemExit(3)
+        if not info["timing"].get("verified"):
+            raise SystemExit(4)
     elif args.command == "analyze":
         from .pipeline import analyze
 
@@ -168,7 +226,6 @@ def main():
         except (OSError, ValueError, KeyError, TypeError, NotImplementedError) as error:
             parser.error(str(error))
     else:
-        import numpy as np
         from .anomaly import train_reference
         from .publication import write_new
 
@@ -179,10 +236,7 @@ def main():
         if args.output.exists() or args.output.is_symlink():
             parser.error("Reference output exists; choose a fresh output path.")
         try:
-            records = [
-                np.genfromtxt(p, delimiter=",", names=True)["raw_displacement_px"]
-                for p in args.csvs
-            ]
+            records = [_reference_trace(p, args.fps) for p in args.csvs]
             split = max(10, int(len(records) * 0.7))
             model = train_reference(records[:split], records[split:], args.fps, args.scope)
             args.output.parent.mkdir(parents=True, exist_ok=True)
