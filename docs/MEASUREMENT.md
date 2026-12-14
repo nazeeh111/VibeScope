@@ -48,7 +48,10 @@ Acquire independent healthy recordings with the same camera, specimen, region, a
   --output healthy-reference.json
 ```
 
-When a CSV includes `time_s`, the CLI checks every interval against
+Use UTF-8 CSV with a single `raw_displacement_px` column. An optional byte
+order mark and quoted field names are supported. Duplicate displacement or
+time columns are ambiguous and stop the import. When a CSV includes
+`time_s`, the CLI checks every interval against
 `--fps` with 0.01% relative tolerance. A skipped interior row, repeated
 timestamp or rate mismatch stops training. Legacy displacement-only CSVs
 still rely on the declared rate. The [spectral estimate](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.periodogram.html)

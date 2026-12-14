@@ -1,5 +1,6 @@
 from __future__ import annotations
 import argparse
+import csv
 import json
 from pathlib import Path
 from . import __version__
@@ -9,11 +10,33 @@ def _reference_trace(path, fps):
     """Check the clock in VibeScope exports, retaining legacy displacement-only CSVs."""
     import numpy as np
 
-    data = np.genfromtxt(path, delimiter=",", names=True, ndmin=1)
-    if "raw_displacement_px" not in data.dtype.names:
-        raise ValueError(f"{path.name} needs a raw_displacement_px column.")
-    if "time_s" in data.dtype.names:
-        times = data["time_s"]
+    # genfromtxt silently renames duplicate fields. Check the actual CSV header
+    # before deciding whether this is a legacy displacement-only recording.
+    samples, times = [], []
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = csv.reader(stream, skipinitialspace=True, strict=True)
+        try:
+            fields = [field.strip() for field in next(rows, [])]
+            if fields.count("raw_displacement_px") != 1 or fields.count("time_s") > 1:
+                raise ValueError(
+                    f"{path.name} needs one raw_displacement_px and at most one time_s column."
+                )
+            signal = fields.index("raw_displacement_px")
+            clock = fields.index("time_s") if "time_s" in fields else None
+            for row in rows:
+                if not row:
+                    continue
+                if len(row) != len(fields):
+                    raise ValueError(f"{path.name} has incomplete columns on line {rows.line_num}.")
+                try:
+                    samples.append(float(row[signal]))
+                    if clock is not None:
+                        times.append(float(row[clock]))
+                except ValueError as error:
+                    raise ValueError(f"{path.name} has an invalid sample on line {rows.line_num}.") from error
+        except csv.Error as error:
+            raise ValueError(f"{path.name} has malformed CSV on line {rows.line_num}.") from error
+    if clock is not None:
         if not np.isfinite(times).all() or not np.allclose(
             np.diff(times) * fps, 1.0, rtol=1e-4, atol=1e-8
         ):
@@ -21,7 +44,7 @@ def _reference_trace(path, fps):
                 f"{path.name} has missing or irregular times or disagrees with --fps. "
                 "Use complete same-rate exports from one acquisition setup."
             )
-    return data["raw_displacement_px"]
+    return np.asarray(samples, dtype=float)
 
 
 def main():

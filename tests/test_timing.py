@@ -107,6 +107,27 @@ def test_reference_clock_matches_declared_rate_and_rejects_a_missing_sample(tmp_
     legacy.write_text("raw_displacement_px\n0.125\n0.25\n")
     assert _reference_trace(legacy, 60).tolist() == [0.125, 0.25]
 
+
+@pytest.mark.parametrize("field", ["time_s", "raw_displacement_px"])
+def test_duplicate_reference_headers_do_not_choose_one_column(tmp_path, field):
+    path = tmp_path / "duplicate.csv"
+    path.write_text(f'time_s,raw_displacement_px,"{field}"\n0,0.2,0.1\n', encoding="utf-8-sig")
+    with pytest.raises(ValueError, match="at most one time_s"):
+        _reference_trace(path, 60)
+
+
+def test_quoted_bom_reference_matches_plain_and_rejects_a_gap(tmp_path):
+    source = EXAMPLES / "measurement" / "displacement.csv"
+    path = tmp_path / "quoted.csv"
+    lines = source.read_text().replace("time_s,", '"time_s",').splitlines()
+    path.write_text("\n".join(lines), encoding="utf-8-sig")
+    assert _reference_trace(path, 60).tolist() == _reference_trace(source, 60).tolist()
+    lines.pop(49)
+    path.write_text("\n".join(lines), encoding="utf-8-sig")
+    with pytest.raises(ValueError, match="--fps"):
+        _reference_trace(path, 60)
+
+
 def test_preview_and_capture_override_leave_the_presentation_clock_alone():
     import numpy as np
 
@@ -144,13 +165,14 @@ def test_inspect_output_and_exit_codes(code, monkeypatch, capsys):
     assert result["frame_count"] == 240
 
 
-def test_irregular_reference_blocks_cli_model_publication(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+def test_irregular_reference_blocks_cli_model_publication(tmp_path, monkeypatch, capsys, encoding):
     from vibescope.cli import main
 
     original = EXAMPLES / "measurement" / "displacement.csv"
     lines = original.read_text().splitlines()
     edited = tmp_path / "edited.csv"
-    edited.write_text("\n".join(lines[:50] + lines[51:]))
+    edited.write_text("\n".join(lines[:49] + lines[50:]), encoding=encoding)
     target = tmp_path / "reference.json"
     monkeypatch.setattr(sys, "argv", ["vibescope", "baseline", str(edited), *[str(original)] * 14,
                                      "--fps", "60", "--scope", "fixture", "--output", str(target)])
