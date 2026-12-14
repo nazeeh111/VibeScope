@@ -5,6 +5,25 @@ from pathlib import Path
 from . import __version__
 
 
+def _reference_trace(path, fps):
+    """Check the clock in VibeScope exports, retaining legacy displacement-only CSVs."""
+    import numpy as np
+
+    data = np.genfromtxt(path, delimiter=",", names=True, ndmin=1)
+    if "raw_displacement_px" not in data.dtype.names:
+        raise ValueError(f"{path.name} needs a raw_displacement_px column.")
+    if "time_s" in data.dtype.names:
+        times = data["time_s"]
+        if not np.isfinite(times).all() or not np.allclose(
+            np.diff(times) * fps, 1.0, rtol=1e-4, atol=1e-8
+        ):
+            raise ValueError(
+                f"{path.name} has missing or irregular times or disagrees with --fps. "
+                "Use complete same-rate exports from one acquisition setup."
+            )
+    return data["raw_displacement_px"]
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="vibescope",
@@ -30,6 +49,10 @@ def main():
         "--output", type=Path, default=Path("runs/demo"),
         help="New demo destination (default: runs/demo); existing recordings are preserved",
     )
+    inspect = sub.add_parser("inspect", help="Read frame timing as JSON without measuring or exporting",
+                             description="Exit 0 for even presentation intervals, 3 for blocked timing, "
+                                         "4 if unverified, or 2 for input errors. Capture rate remains unverified.")
+    inspect.add_argument("video", type=Path)
     measure = sub.add_parser("analyze", help="Measure a local original video")
     measure.add_argument("video", type=Path)
     measure.add_argument("--output", type=Path, required=True, help="New result directory; existing outputs are preserved")
@@ -111,6 +134,18 @@ def main():
         except ValueError as error:
             parser.error(str(error))
         print(path)
+    elif args.command == "inspect":
+        from .video import metadata
+
+        try:
+            _, info = metadata(args.video, preview=True)
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+        print(json.dumps(info, indent=2, allow_nan=False))
+        if info["timing"].get("blocked"):
+            raise SystemExit(3)
+        if not info["timing"].get("verified"):
+            raise SystemExit(4)
     elif args.command == "analyze":
         from .pipeline import analyze
 
@@ -168,7 +203,6 @@ def main():
         except (OSError, ValueError, KeyError, TypeError, NotImplementedError) as error:
             parser.error(str(error))
     else:
-        import numpy as np
         from .anomaly import train_reference
         from .publication import write_new
 
@@ -179,10 +213,7 @@ def main():
         if args.output.exists() or args.output.is_symlink():
             parser.error("Reference output exists; choose a fresh output path.")
         try:
-            records = [
-                np.genfromtxt(p, delimiter=",", names=True)["raw_displacement_px"]
-                for p in args.csvs
-            ]
+            records = [_reference_trace(p, args.fps) for p in args.csvs]
             split = max(10, int(len(records) * 0.7))
             model = train_reference(records[:split], records[split:], args.fps, args.scope)
             args.output.parent.mkdir(parents=True, exist_ok=True)

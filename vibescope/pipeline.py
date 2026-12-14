@@ -210,9 +210,13 @@ def _analyze(
     frames, meta = metadata(path, fps_override)
     fps = meta["fps"]
     roi = validate_roi(roi, frames.shape[1:3])
-    if meta["timing"].get("variable_rate"):
+    timing = meta["timing"]
+    if timing.get("blocked") or timing.get("variable_rate"):
+        detail = timing.get("reason", "")
         raise ValueError(
-            "Variable-rate or dropped-frame timing detected. Resample with a documented capture-time mapping before analysis; overriding FPS cannot repair this."
+            f"Variable-rate or incomplete video timing. {detail} "
+            "Use the original constant-rate recording or a documented frame-time mapping. "
+            "Overriding FPS cannot restore missing samples."
         )
     if source_kind != "synthetic" and not assume_cfr:
         raise ValueError(

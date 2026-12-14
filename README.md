@@ -2,7 +2,7 @@
 
 Track vibration in an original video, subtract a stationary reference, and compare the displacement with a magnified playback. The two synchronized views share one measured trace.
 
-[Run the controlled demo](#start-locally) · [Explore the recorded case](docs/presentation/README.md) · [Reopen saved work](#return-to-a-measurement) · [Measurement guide](docs/MEASUREMENT.md)
+[Run the controlled demo](#start-locally) · [Check a clip’s timing](#check-the-clock-before-measuring) · [Explore the recorded case](docs/presentation/README.md) · [Reopen saved work](#return-to-a-measurement) · [Measurement guide](docs/MEASUREMENT.md)
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/presentation/frame-inspection-mobile.png">
@@ -24,7 +24,7 @@ The [paired gain comparison](docs/presentation/measurement-story.svg) retains th
 | Export | Displacement CSV, spectrum/plot, report JSON and synchronized video artifacts |
 | Restart with the same workspace | Reopen the completed gain-20 run with its regions, band, metrics and display setting |
 
-This November 17, 2026 browser journey ran current **0.1.1.dev0** source, including real synchronized playback and restart/reopen. The declared 60 fps synthetic target was used; this environment lacked `ffprobe`, so the report explicitly retains unverified presentation timing. No millimetre scale, physical calibration, resonance or diagnosis is claimed. [Gain-5 report](docs/presentation/gain5-report.json), [gain-20 report](docs/presentation/gain20-report.json), [gain-5 CSV](docs/presentation/gain5-displacement.csv) and [gain-20 CSV](docs/presentation/gain20-displacement.csv) retain the actual outputs.
+This November 17, 2026 browser journey ran the then-current **0.1.1.dev0** source, including real synchronized playback and restart/reopen. The declared 60 fps synthetic target was used; this environment lacked `ffprobe`, so the report explicitly retains unverified presentation timing. No millimetre scale, physical calibration, resonance or diagnosis is claimed. [Gain-5 report](docs/presentation/gain5-report.json), [gain-20 report](docs/presentation/gain20-report.json), [gain-5 CSV](docs/presentation/gain5-displacement.csv) and [gain-20 CSV](docs/presentation/gain20-displacement.csv) retain the actual outputs.
 
 [Inspect the current workspace](docs/presentation/workspace-current.png) or the retained [October 2026 playback clip](docs/demo-current.mp4), [desktop](docs/screenshots/workspace-current.png), [phone](docs/screenshots/workspace-mobile-current.png) and [capture details](docs/MEDIA.md). The retained release media and benchmarks keep their original source generation.
 
@@ -68,7 +68,25 @@ validation. Existing recordings/results are preserved. To repeat, choose fresh
 - Fit damping only for a declared isolated free ringdown. Screen novelty only against recordings from the same acquisition setup. Reference fitting rejects repeated displacement series across training and calibration. Use independently acquired recordings even when the traces differ. Saving a new baseline preserves prior outputs and requires a filesystem with hard links.
 - Export CSV, plots, report JSON and videos. Every result retains parameters, source hash and evidence limitations.
 
-The app refuses invalid bands, poor tracking, detected variable-rate timing and output collisions. Existing source recordings and completed result folders are never overwritten.
+Check the **presentation timestamps** under the source before measuring. The current source uses [FFmpeg input timestamps](docs/INSTALLATION.md) when `ffprobe` is absent. Evenly spaced playback does not verify physical capture timing. The app refuses invalid bands, poor tracking, detected variable-rate timing and output collisions. Existing source recordings and completed result folders are never overwritten.
+
+## Check the clock before measuring
+
+```sh
+.venv/bin/python -m vibescope inspect examples/controlled.mp4
+```
+
+The controlled clip has 240 presentation timestamps at 60 fps. The command
+checks every decoded frame without tracking a region or saving a result.
+The [inspection guide](docs/INSTALLATION.md#inspect-file-timing) explains the
+JSON and exit codes.
+
+One missing frame can still yield a plausible spectrum. In a
+[reproducible test](tests/test_timing.py), removing frame 90 while preserving
+the other timestamps leaves a 33.333 ms interval after frame 89 in a sequence
+with a 16.667 ms median. VibeScope flags this before tracking, even if you
+enter 60 fps. Return to the original video or use a documented mapping of
+frames to capture times. A different FPS label cannot recover lost samples.
 
 ## Return to a measurement
 

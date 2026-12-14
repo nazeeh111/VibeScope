@@ -17,6 +17,9 @@
   };
   function error(message) { text('errorBanner', message); show('errorBanner'); $('errorBanner').focus({preventScroll: false}); }
   function clearError() { show('errorBanner', false); }
+  function updateMeasurementButton() {
+    $('analyzeButton').disabled = state.busy || !state.source || !state.roi || Boolean(state.source.timing?.blocked);
+  }
   function setBusy(busy, label = '') {
     state.busy = busy;
     document.body.classList.toggle('busy', busy);
@@ -29,7 +32,10 @@
     $('baselineConfirmed').disabled = busy || !state.baseline;
     $('clearBaseline').disabled = busy || !state.baseline;
     ['measurementTool', 'referenceTool', 'clearRoi', 'applyRoi'].forEach(id => { $(id).disabled = busy || !state.source; });
-    $('analyzeButton').disabled = busy || !state.source || !state.roi;
+    updateMeasurementButton();
+    if (!busy && state.source?.timing?.blocked) {
+      label = state.source.timing.reason + ' Use a constant-rate original. Changing FPS cannot restore samples.';
+    }
     $('jobStatus').classList.toggle('pending', busy);
     text('jobStatus', label);
     show('jobStatus', Boolean(label));
@@ -96,9 +102,13 @@
     text('workspaceSubtitle', synthetic ? 'Controlled synthetic motion · known input, independent image-based measurement' : 'Original-frame analysis · select a textured region to begin');
     text('sessionTag', synthetic ? 'SYNTHETIC SOURCE' : 'SOURCE LOADED');
     $('evidenceBanner').classList.toggle('synthetic', synthetic);
-    $('evidenceBanner').querySelector('p').textContent = synthetic ? 'Controlled synthetic recording. These results test the image pipeline under known inputs; they do not validate real-world displacement accuracy or diagnostic reliability.' : 'Source timing and calibration are unverified. Confirm the recording frame rate, use an in-plane scale and inspect the acquisition limitations before interpreting physical units.';
+    $('evidenceBanner').querySelector('p').textContent = synthetic ? 'Controlled synthetic recording. These results test the image pipeline under known inputs; they do not validate real-world displacement accuracy or diagnostic reliability.' : 'Capture timing and calibration are unverified. Confirm the recording frame rate, use an in-plane scale and inspect the acquisition limitations before interpreting physical units.';
     text('sourceFile', source.name || 'Untitled recording');
     text('sourceFacts', `${fmt(source.fps, 3)} fps · ${source.frame_count} frames\n${source.width} × ${source.height} px · ${fmt(source.duration, 2)} s`);
+    const timing = source.timing;
+    const cadence = timing?.blocked ? 'Recording timing needs correction'
+      : timing?.verified ? 'Even presentation timestamps' : 'Presentation timing unverified';
+    $('sourceFacts').append(`\n${cadence}`);
     $('sourceFacts').style.whiteSpace = 'pre-line';
     text('sourceKind', synthetic ? 'CONTROLLED SYNTHETIC SOURCE' : 'USER RECORDING · UNVERIFIED CALIBRATION');
     text('sourceDimensions', `${source.width} × ${source.height} · ${fmt(source.fps, 2)} fps`);
@@ -210,7 +220,7 @@
     text('roiSummary', state.source ? `Measurement: ${desc(state.roi)} · Reference: ${state.reference ? 'selected' : 'none'}` : 'No measurement region selected');
     text('sourceOverlay', state.tool === 'reference' ? 'DRAG OVER A STATIONARY SURFACE' : 'DRAG TO SELECT A REGION');
     show('sourceOverlay', !state[state.tool]);
-    $('analyzeButton').disabled = state.busy || !state.source || !state.roi;
+    updateMeasurementButton();
   }
   function setTool(tool) {
     state.tool = tool; state.drag = null;
@@ -273,6 +283,7 @@
       const [x,y,w,h]=config.roi, [rx,ry,rw,rh]=config.reference_roi;
       if (Math.min(x+w,rx+rw)>Math.max(x,rx) && Math.min(y+h,ry+rh)>Math.max(y,ry)) { error('Measurement and stationary reference regions must not overlap. Select a separate stationary surface.'); return; }
     }
+    if (state.source.timing?.blocked) { error(state.source.timing.reason); return; }
     if (!String(state.source.source_kind).toLowerCase().includes('synthetic') && !config.assume_cfr) { error('Confirm constant capture timing and verify the actual camera capture frame rate before measuring. Slow-motion playback rate can differ from capture rate.'); return; }
     if (!(effectiveFps() > 0 && Number.isFinite(effectiveFps()))) { error('Enter a positive finite actual capture frame rate, or leave it blank to use file metadata.'); return; }
     if (!(config.low_hz > 0 && config.low_hz < config.high_hz && config.high_hz < effectiveFps() / 2)) { error(`Choose 0 < low < high < ${fmt(effectiveFps() / 2, 3)} Hz. The upper band must stay below Nyquist.`); return; }

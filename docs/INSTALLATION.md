@@ -37,7 +37,42 @@ Each result receives a new directory. CLI output directories must not already ex
 
 The default limits are 120 MiB per uploaded video, 900 decoded frames, 1920 pixels on the longest side, and 50 million aggregate decoded pixels. Clips are never silently resized or decimated. Trim/crop a copy of a large recording first. No audio is analyzed or exported.
 
-`ffprobe` is optional but recommended for independent presentation-timestamp inspection. Install a free FFmpeg distribution that includes `ffprobe` and put it on PATH. Without it, presentation timing remains unverified and real input requires an explicit constant-capture-rate declaration. A detected variable-rate, duplicate-timestamp or dropped-frame gap is rejected even when that declaration is checked. Capture timing can still differ from file playback timing.
+### Inspect file timing
+
+```sh
+vibescope inspect video.mp4
+```
+
+The command returns JSON and creates no result directory. It decodes the
+whole clip to check dimensions and count, retaining just the first frame.
+The workspace uses the same check on import. Running a measurement checks
+the submitted recording again.
+
+| Exit | Timing status | Next step |
+| ---: | --- | --- |
+| 0 | Even presentation intervals and a matching frame count | Verify the physical capture rate independently. |
+| 2 | Invalid input or arguments | Check the local path, codec and clip size. |
+| 3 | Irregular, duplicate, incomplete or mismatched timestamps | Read `timing.reason`, recover the original clip or use a documented frame-time mapping. |
+| 4 | Clock unavailable | Use an FFmpeg build with input frame statistics or install ffprobe. Manual confirmation cannot establish missing evidence. |
+
+With [ffprobe](https://ffmpeg.org/ffprobe.html), VibeScope reads the first
+video stream's per-frame `pts_time`. Without it the existing FFmpeg binary
+reports [input frame timestamps and their time base](https://ffmpeg.org/ffmpeg.html#Advanced-options)
+via `ptsi` and `tbi`. Each check is limited to 30 seconds, the local file
+protocol and a read budget of 901 selected video packets or frames. Older
+FFmpeg builds can lack these statistics. An unavailable clock stays
+unverified, with a warning in the report. A detected timing problem blocks
+measurement. Real input always requires an explicit declaration of constant
+capture timing.
+
+For a sequence to pass, every interval must be positive and deviate from
+the median by less than the larger of 0.1 ms and 2% of the median. If a gap
+exceeds that tolerance, `interval_after_frame` gives the one-based frame
+before the largest deviation. This is a presentation-clock check. A camera
+can drop frames before encoding and save them with uniformly rewritten
+timestamps. Slow-motion playback can also have an entirely different rate
+from capture. Neither case can be resolved from uniform presentation times
+alone.
 
 `imageio-ffmpeg` supplies a separately installed FFmpeg binary for generated playback videos. These browser exports use H264420 CRF8. They are display encodes rather than pixel-identical archival copies; every quantitative estimate precedes re-encoding. Synthetic source generation uses CRF0 coding after RGB→YUV conversion, which is not bit-exact RGB preservation. Odd dimensions are padded by one pixel for video playback; measurement coordinates and units retain the original decoded dimensions.
 

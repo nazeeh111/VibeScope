@@ -76,7 +76,7 @@ def create_app(data_dir=None):
                 raise ValueError("Recording already exists; existing media was preserved.")
             with Path(path).open('rb') as src, dest.open('xb') as dst:
                 shutil.copyfileobj(src, dst)
-        frames, info = metadata(dest)
+        frames, info = metadata(dest, preview=True)
         ok, encoded = cv2.imencode('.png', cv2.cvtColor(frames[0], cv2.COLOR_RGB2BGR))
         if not ok:
             raise ValueError('Could not encode recording preview.')
@@ -88,6 +88,8 @@ def create_app(data_dir=None):
                 "Confirm actual constant capture fps. Metadata/playback fps can be wrong for slow motion.",
                 "Rolling shutter, lens distortion, exposure blur and out-of-plane motion are not corrected.",
             ]
+        if info["timing"].get("blocked"):
+            warnings.append(info["timing"]["reason"] + " Use a constant-rate original.")
         info.update(
             id=video_id,
             history_schema='vibescope.source.v1',

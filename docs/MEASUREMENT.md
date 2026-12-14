@@ -12,7 +12,7 @@ Use a known in-plane scale at the specimen depth if physical displacement is nee
 
 ## Analyze
 
-1. Import the video and inspect metadata and timing warnings.
+1. Import the video and inspect metadata and timing warnings. The [timing check](INSTALLATION.md#inspect-file-timing) is also available as `vibescope inspect video.mp4`.
 2. Select a textured region moving approximately as a rigid patch. A large region spanning a bending shape can mix several motions.
 3. Select an independent stationary reference; regions must not overlap. With no reference, displacement includes camera translation.
 4. Confirm the actual constant capture rate, axis and frequency band. The lower band edge must fit at least two cycles in the recording.
@@ -47,6 +47,14 @@ Acquire independent healthy recordings with the same camera, specimen, region, a
   --fps 60 --scope 'FixtureA, cameraA, regionA, x, pixel units, classical' \
   --output healthy-reference.json
 ```
+
+When a CSV includes `time_s`, the CLI checks every interval against
+`--fps` with 0.01% relative tolerance. A skipped interior row, repeated
+timestamp or rate mismatch stops training. Legacy displacement-only CSVs
+still rely on the declared rate. The [spectral estimate](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.periodogram.html)
+uses one sampling frequency. Although [Lomb–Scargle](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.lombscargle.html)
+can fit unevenly spaced samples, it would not correct the fixed-rate filter,
+tracking and playback used in this workflow.
 
 The CLI requires at least 15 independent CSV files, splitting them into training and calibration sets; 10 training and 5 calibration is only an interface minimum. Use substantially more independent calibration records, 100+ when studying rare outliers. Small sets cannot resolve a 1% tail. The threshold is an empirical 99th-percentile feature-distance threshold, not a distribution-free false-alarm guarantee.
 
