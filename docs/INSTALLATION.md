@@ -45,8 +45,10 @@ vibescope inspect video.mp4
 
 The command returns JSON and creates no result directory. It decodes the
 whole clip to check dimensions and count, retaining just the first frame.
-The workspace uses the same check on import. Running a measurement checks
-the submitted recording again.
+The workspace uses the same check on import. An observed timing failure
+stays attached to this recording after restart, even if the timestamp
+reader becomes unavailable. Import the recovered original separately.
+Admitted recordings undergo a fresh check at measurement time.
 
 | Exit | Timing status | Next step |
 | ---: | --- | --- |

@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict
 from .video import metadata
-from .pipeline import analyze
+from .pipeline import analyze, check_timing
 from .synthetic import make_demo
 from . import history, __version__
 
@@ -293,6 +293,9 @@ def create_app(data_dir=None):
             raise HTTPException(409, "Another job is running. Wait for it to finish.")
         try:
             info, _ = history.check_source(folder)
+            # A fresh check still runs during analysis of admissible recordings.
+            # Older local histories can predate saved timestamp metadata.
+            check_timing(info.get("timing", {}))
             history.regular(folder, 'input.video')
             run_id = uuid.uuid4().hex
             destination = folder / run_id

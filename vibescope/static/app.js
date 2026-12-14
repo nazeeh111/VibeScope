@@ -17,8 +17,10 @@
   };
   function error(message) { text('errorBanner', message); show('errorBanner'); $('errorBanner').focus({preventScroll: false}); }
   function clearError() { show('errorBanner', false); }
+  const clockProblem = timing => timing?.blocked || timing?.variable_rate || timing?.invalid_timestamps
+    ? timing.reason || 'Video timing is irregular or incomplete.' : '';
   function updateMeasurementButton() {
-    $('analyzeButton').disabled = state.busy || !state.source || !state.roi || Boolean(state.source.timing?.blocked);
+    $('analyzeButton').disabled = state.busy || !state.source || !state.roi || Boolean(clockProblem(state.source.timing));
   }
   function setBusy(busy, label = '') {
     state.busy = busy;
@@ -33,8 +35,9 @@
     $('clearBaseline').disabled = busy || !state.baseline;
     ['measurementTool', 'referenceTool', 'clearRoi', 'applyRoi'].forEach(id => { $(id).disabled = busy || !state.source; });
     updateMeasurementButton();
-    if (!busy && state.source?.timing?.blocked) {
-      label = state.source.timing.reason + ' Use a constant-rate original. Changing FPS cannot restore samples.';
+    const problem = clockProblem(state.source?.timing);
+    if (!busy && problem) {
+      label = problem + ' Use a constant-rate original. Changing FPS cannot restore samples.';
     }
     $('jobStatus').classList.toggle('pending', busy);
     text('jobStatus', label);
@@ -106,7 +109,7 @@
     text('sourceFile', source.name || 'Untitled recording');
     text('sourceFacts', `${fmt(source.fps, 3)} fps · ${source.frame_count} frames\n${source.width} × ${source.height} px · ${fmt(source.duration, 2)} s`);
     const timing = source.timing;
-    const cadence = timing?.blocked ? 'Recording timing needs correction'
+    const cadence = clockProblem(timing) ? 'Recording timing needs correction'
       : timing?.verified ? 'Even presentation timestamps' : 'Presentation timing unverified';
     $('sourceFacts').append(`\n${cadence}`);
     $('sourceFacts').style.whiteSpace = 'pre-line';
@@ -283,7 +286,8 @@
       const [x,y,w,h]=config.roi, [rx,ry,rw,rh]=config.reference_roi;
       if (Math.min(x+w,rx+rw)>Math.max(x,rx) && Math.min(y+h,ry+rh)>Math.max(y,ry)) { error('Measurement and stationary reference regions must not overlap. Select a separate stationary surface.'); return; }
     }
-    if (state.source.timing?.blocked) { error(state.source.timing.reason); return; }
+    const problem = clockProblem(state.source.timing);
+    if (problem) { error(problem); return; }
     if (!String(state.source.source_kind).toLowerCase().includes('synthetic') && !config.assume_cfr) { error('Confirm constant capture timing and verify the actual camera capture frame rate before measuring. Slow-motion playback rate can differ from capture rate.'); return; }
     if (!(effectiveFps() > 0 && Number.isFinite(effectiveFps()))) { error('Enter a positive finite actual capture frame rate, or leave it blank to use file metadata.'); return; }
     if (!(config.low_hz > 0 && config.low_hz < config.high_hz && config.high_hz < effectiveFps() / 2)) { error(`Choose 0 < low < high < ${fmt(effectiveFps() / 2, 3)} Hz. The upper band must stay below Nyquist.`); return; }

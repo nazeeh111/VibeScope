@@ -119,6 +119,8 @@ def _frame_times(path, probe):
 
 def inspect_timing(path, frame_count=None):
     """Compare all available presentation intervals against the decoded sequence."""
+    if frame_count is None:
+        _, _, frame_count = _decode(path, fps_override=None, preview=True)
     probe = shutil.which("ffprobe")
     source = "ffprobe" if probe else "ffmpeg"
     try:
@@ -131,7 +133,7 @@ def inspect_timing(path, frame_count=None):
     if not len(stamps) or np.isnan(stamps).all():
         return dict(**evidence, verified=False, blocked=False,
                     reason="No presentation timestamps available.")
-    if frame_count is not None and len(stamps) != frame_count:
+    if len(stamps) != frame_count:
         return dict(**evidence, verified=False, blocked=True, invalid_timestamps=True,
                     reason=f"Read {len(stamps)} timestamps for {frame_count} decoded frames.")
     if len(stamps) > MAX_FRAMES or not np.isfinite(stamps).all():

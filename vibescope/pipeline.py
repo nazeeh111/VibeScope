@@ -19,6 +19,19 @@ from .signals import analyze_signal
 from .video import metadata, encode_video
 
 
+def check_timing(timing):
+    """An observed clock problem remains disqualifying if a later probe fails."""
+    if not isinstance(timing, dict):
+        raise ValueError("Saved timing information is invalid. Import the original again.")
+    if timing.get("blocked") or timing.get("variable_rate") or timing.get("invalid_timestamps"):
+        detail = timing.get("reason", "")
+        raise ValueError(
+            f"Variable-rate or incomplete video timing. {detail} "
+            "Use the original constant-rate recording or a documented frame-time mapping. "
+            "Overriding FPS cannot restore missing samples."
+        )
+
+
 def _figure(path, result, title):
     cache = Path(tempfile.gettempdir()) / "vibescope-matplotlib"
     cache.mkdir(exist_ok=True)
@@ -210,14 +223,7 @@ def _analyze(
     frames, meta = metadata(path, fps_override)
     fps = meta["fps"]
     roi = validate_roi(roi, frames.shape[1:3])
-    timing = meta["timing"]
-    if timing.get("blocked") or timing.get("variable_rate"):
-        detail = timing.get("reason", "")
-        raise ValueError(
-            f"Variable-rate or incomplete video timing. {detail} "
-            "Use the original constant-rate recording or a documented frame-time mapping. "
-            "Overriding FPS cannot restore missing samples."
-        )
+    check_timing(meta["timing"])
     if source_kind != "synthetic" and not assume_cfr:
         raise ValueError(
             "Confirm constant capture frame rate and verify the effective capture fps before measuring. Playback fps can differ for slow motion."

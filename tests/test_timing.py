@@ -57,11 +57,46 @@ def test_input_frame_stamps_detect_a_skipped_frame_without_ffprobe(tmp_path, mon
             "assume_cfr": True, "fps_override": 60,
         })
         assert response.status_code == 422 and "frame 89" in response.json()["detail"]
+    def timeout(*args):
+        raise subprocess.TimeoutExpired("ffmpeg", 30)
+
+    monkeypatch.setattr(video, "_frame_times", timeout)
     with TestClient(create_app(root)) as reopened:
+        response = reopened.post("/api/analyze", json={
+            "video_id": source["id"], "roi": [152, 108, 32, 48],
+            "assume_cfr": True, "fps_override": 60,
+        })
+        assert response.status_code == 422 and "frame 89" in response.json()["detail"]
         history = reopened.get("/api/history/" + source["id"]).json()
         assert history["runs"] == []
         assert history["source"]["timing"] == source["timing"]
     assert (root / source["id"] / "input.video").read_bytes() == gap.read_bytes()
+
+
+def test_direct_inspection_requires_the_entire_decoded_clip(monkeypatch):
+    path = EXAMPLES / "controlled.mp4"
+    monkeypatch.setattr(video, "_frame_times", lambda *args: [n / 60 for n in range(239)])
+    timing = video.inspect_timing(path)
+    assert not timing["verified"] and timing["blocked"]
+    assert "239 timestamps for 240 decoded" in timing["reason"]
+
+
+def test_fresh_clock_can_stop_a_previously_admitted_recording(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from vibescope.server import create_app
+
+    path = EXAMPLES / "controlled.mp4"
+    with TestClient(create_app(tmp_path)) as client, path.open("rb") as stream:
+        monkeypatch.setattr(video, "_frame_times", lambda *args: [n / 60 for n in range(240)])
+        source = client.post("/api/upload", files={"file": ("test.mp4", stream, "video/mp4")}).json()
+        assert source["timing"]["verified"]
+        monkeypatch.setattr(video, "_frame_times", lambda *args: [n / 60 for n in range(239)])
+        response = client.post("/api/analyze", json={
+            "video_id": source["id"], "roi": [152, 108, 32, 48],
+            "assume_cfr": True, "fps_override": 60,
+        })
+        assert response.status_code == 422 and "239 timestamps" in response.json()["detail"]
+        assert client.get("/api/history/" + source["id"]).json()["runs"] == []
 
 
 @pytest.mark.parametrize("problem", ["field", "null", "nan", "count", "duplicate", "timeout"])
