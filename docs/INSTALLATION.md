@@ -50,6 +50,10 @@ stays attached to this recording after restart, even if the timestamp
 reader becomes unavailable. Import the recovered original separately.
 Admitted recordings undergo a fresh check at measurement time.
 
+Read `timing.next_step` in the command output and saved report. A duplicate
+or backward timestamp identifies the first nonpositive interval. Its
+`interval_after_frame` counts from one and `interval_s` is signed.
+
 | Exit | Timing status | Next step |
 | ---: | --- | --- |
 | 0 | Even presentation intervals and a matching frame count | Verify the physical capture rate independently. |

@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, UploadFile, File, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict
-from .video import metadata
+from .video import RECOVER_TIMING, metadata
 from .pipeline import analyze, check_timing
 from .synthetic import make_demo
 from . import history, __version__
@@ -89,7 +89,7 @@ def create_app(data_dir=None):
                 "Rolling shutter, lens distortion, exposure blur and out-of-plane motion are not corrected.",
             ]
         if info["timing"].get("blocked"):
-            warnings.append(info["timing"]["reason"] + " Use a constant-rate original.")
+            warnings.append(info["timing"]["reason"] + " " + info["timing"].get("next_step", RECOVER_TIMING))
         info.update(
             id=video_id,
             history_schema='vibescope.source.v1',

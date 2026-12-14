@@ -36,6 +36,7 @@ def test_input_frame_stamps_detect_a_skipped_frame_without_ffprobe(tmp_path, mon
     assert result["timestamp_count"] == 239
     assert result["blocked"] and result["interval_after_frame"] == 89
     assert result["interval_s"] == pytest.approx(2 / 60)
+    assert "constant-rate" in result["next_step"]
     output = tmp_path / "rejected"
     with pytest.raises(ValueError, match="Variable-rate"):
         analyze(gap, output, [152, 108, 32, 48], fps_override=60, assume_cfr=True)
@@ -99,7 +100,7 @@ def test_fresh_clock_can_stop_a_previously_admitted_recording(tmp_path, monkeypa
         assert client.get("/api/history/" + source["id"]).json()["runs"] == []
 
 
-@pytest.mark.parametrize("problem", ["field", "null", "nan", "count", "duplicate", "timeout"])
+@pytest.mark.parametrize("problem", ["field", "null", "nan", "count", "duplicate", "backward", "timeout", "absent"])
 def test_incomplete_probe_does_not_verify_a_subset(monkeypatch, problem):
     frames = [{"pts_time": str(i / 60)} for i in range(40)]
     if problem == "field":
@@ -110,8 +111,10 @@ def test_incomplete_probe_does_not_verify_a_subset(monkeypatch, problem):
         frames[-1]["pts_time"] = "nan"
     if problem == "count":
         frames.pop()
-    if problem == "duplicate":
-        frames[-1] = frames[-2]
+    if problem == "absent":
+        frames = [{} for _ in frames]
+    if problem in ("duplicate", "backward"):
+        frames[-1] = frames[-2 if problem == "duplicate" else -3]
 
     def probe(*args, **kwargs):
         if problem == "timeout":
@@ -122,9 +125,17 @@ def test_incomplete_probe_does_not_verify_a_subset(monkeypatch, problem):
     monkeypatch.setattr(video.subprocess, "check_output", probe)
     timing = video.inspect_timing("input.mp4", 40)
     assert timing["verified"] is False
-    assert timing["blocked"] == (problem != "timeout")
-    if problem == "duplicate":
+    assert timing["blocked"] == (problem not in ("timeout", "absent"))
+    assert timing["next_step"]
+    if problem == "absent":
+        assert "timestamped" in timing["next_step"]
+    if problem == "timeout":
+        assert "ffprobe" in timing["next_step"]
+    if problem in ("duplicate", "backward"):
         assert timing["variable_rate"] is True
+        assert timing["interval_after_frame"] == 39
+        assert "frame 39" in timing["reason"]
+        assert timing["interval_s"] == pytest.approx(0 if problem == "duplicate" else -1 / 60)
     json.dumps(timing, allow_nan=False)
 
 
@@ -197,6 +208,7 @@ def test_inspect_output_and_exit_codes(code, monkeypatch, capsys):
     result = json.loads(capsys.readouterr().out)
     assert result["timing"]["verified"] == (code == 0)
     assert result["timing"]["blocked"] == (code == 3)
+    assert result["timing"]["next_step"]
     assert result["frame_count"] == 240
 
 

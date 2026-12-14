@@ -37,7 +37,7 @@
     updateMeasurementButton();
     const problem = clockProblem(state.source?.timing);
     if (!busy && problem) {
-      label = problem + ' Use a constant-rate original. Changing FPS cannot restore samples.';
+      label = problem + ' ' + (state.source.timing.next_step || 'Use a constant-rate original.');
     }
     $('jobStatus').classList.toggle('pending', busy);
     text('jobStatus', label);

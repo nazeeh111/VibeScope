@@ -117,6 +117,11 @@ def _frame_times(path, probe):
     return stamps
 
 
+RECOVER_TIMING = (
+    "Use the original constant-rate recording. Overriding FPS cannot restore missing samples."
+)
+
+
 def inspect_timing(path, frame_count=None):
     """Compare all available presentation intervals against the decoded sequence."""
     if frame_count is None:
@@ -128,11 +133,14 @@ def inspect_timing(path, frame_count=None):
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, KeyError,
             TypeError, AttributeError, OverflowError):
         return dict(verified=False, source=source, blocked=False,
-                    reason="Could not read presentation timestamps.")
+                    reason="Could not read presentation timestamps.",
+                    next_step="Retry with ffprobe or an FFmpeg build with input frame statistics.")
     evidence = dict(source=source, timestamp_count=len(stamps))
     if not len(stamps) or np.isnan(stamps).all():
         return dict(**evidence, verified=False, blocked=False,
-                    reason="No presentation timestamps available.")
+                    reason="No presentation timestamps available.",
+                    next_step="Use the original timestamped recording and verify its capture rate.")
+    evidence["next_step"] = RECOVER_TIMING
     if len(stamps) != frame_count:
         return dict(**evidence, verified=False, blocked=True, invalid_timestamps=True,
                     reason=f"Read {len(stamps)} timestamps for {frame_count} decoded frames.")
@@ -140,12 +148,20 @@ def inspect_timing(path, frame_count=None):
         return dict(**evidence, verified=False, blocked=True, invalid_timestamps=True,
                     reason="The file has excess frames or incomplete timestamps.")
     if len(stamps) < 6:
+        evidence["next_step"] = "Inspect a longer original clip with presentation timestamps."
         return dict(**evidence, verified=False, blocked=False, reason="Too few timestamps.")
     with np.errstate(over="ignore", invalid="ignore"):
         intervals = np.diff(stamps)
-    if not np.isfinite(intervals).all() or np.any(intervals <= 0):
+    invalid = np.flatnonzero(~np.isfinite(intervals) | (intervals <= 0))
+    if invalid.size:
+        i = int(invalid[0])
+        evidence["interval_after_frame"] = i + 1
+        problem = "Unrepresentable timestamp interval"
+        if np.isfinite(intervals[i]):
+            evidence["interval_s"] = float(intervals[i])
+            problem = "Duplicate timestamp" if intervals[i] == 0 else "Backward timestamp"
         return dict(**evidence, verified=False, blocked=True, variable_rate=True,
-                    invalid_timestamps=True, reason="Nonmonotonic or duplicate video timestamps.")
+                    invalid_timestamps=True, reason=f"{problem} after frame {i+1}.")
     with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
         median = float(np.median(intervals))
         fps = float(1 / np.mean(intervals))
@@ -159,7 +175,9 @@ def inspect_timing(path, frame_count=None):
     uniform = deviation < tolerance
     evidence.update(median_interval_s=median, max_interval_deviation_s=deviation,
                     tolerance_s=tolerance, fps_from_timestamps=fps)
-    if not uniform:
+    if uniform:
+        evidence["next_step"] = "Confirm the physical capture rate independently before measuring."
+    else:
         evidence.update(interval_after_frame=i + 1, interval_s=float(intervals[i]),
                         reason=f"Irregular interval after frame {i+1}: {intervals[i]*1000:.3f} ms "
                                f"against a {median*1000:.3f} ms median.")

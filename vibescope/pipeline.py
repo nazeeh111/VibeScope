@@ -16,7 +16,7 @@ from scipy.ndimage import shift as image_shift
 from scipy import signal
 from .motion import track, validate_roi, analytic_band
 from .signals import analyze_signal
-from .video import metadata, encode_video
+from .video import RECOVER_TIMING, metadata, encode_video
 
 
 def check_timing(timing):
@@ -27,8 +27,7 @@ def check_timing(timing):
         detail = timing.get("reason", "")
         raise ValueError(
             f"Variable-rate or incomplete video timing. {detail} "
-            "Use the original constant-rate recording or a documented frame-time mapping. "
-            "Overriding FPS cannot restore missing samples."
+            + timing.get("next_step", RECOVER_TIMING)
         )
 
 
@@ -239,6 +238,7 @@ def _analyze(
         warnings.append(
             "Video presentation timing is unverified: "
             + meta["timing"].get("reason", "incomplete timestamps")
+            + " " + meta["timing"].get("next_step", "Check the original file clock.")
             + " Capture rate is a user declaration, not an independent measurement."
         )
     camera_x = np.zeros(len(frames))
